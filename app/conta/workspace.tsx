@@ -49,7 +49,13 @@ export default function CloudWorkspace({ embedded = false, section = 'management
     api<Account>('me').then(async current => {
       if (!embedded) { window.location.replace('/organizador'); return; }
       setAccount(current); await refresh(current);
-    }).catch(() => { clearClientWorkspace(); setCardsLoaded(false); setError('Não foi possível carregar seus cartões agora. Atualize a página para tentar novamente.'); }).finally(() => setLoading(false));
+    }).catch((reason: Error) => {
+      clearClientWorkspace();
+      setAccount(null); setCards([]); setDocuments([]); setMembers([]); setWorkspaceState(null); setCardsLoaded(false);
+      // Sem sessão é o estado normal da tela de acesso; não transforme um 401
+      // em erro visual. Já áreas incorporadas mostram um aviso de acesso.
+      if (embedded && !/faça login|sessão inválida|acesso revogado/i.test(reason.message)) setError('Não foi possível carregar seus dados agora. Atualize a página para tentar novamente.');
+    }).finally(() => setLoading(false));
   }, [inviteToken, refresh, section]);
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(''); const form = new FormData(event.currentTarget);
