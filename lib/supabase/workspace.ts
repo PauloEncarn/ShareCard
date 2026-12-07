@@ -342,8 +342,7 @@ export async function buyerSummary(account: SupabaseAccount) {
   const disputesResult = sourceIds.length ? await admin.from('purchase_disputes').select('transaction_source_id, status, reason').eq('master_id', account.masterId).eq('buyer_account_id', account.id).in('transaction_source_id', sourceIds).returns<DisputeRow[]>() : { data: [], error: null };
   if (disputesResult.error && !/purchase_disputes/i.test(disputesResult.error.message || '')) throw new IdentityError(503, 'Não foi possível carregar suas contestações.');
   const disputes = new Map((disputesResult.data || []).map(dispute => [dispute.transaction_source_id, { status: dispute.status, reason: dispute.reason }]));
-  const openStatements = statements.filter(statement => statement.paidAt !== undefined && statement.paidAt !== null ? false : true);
-  const cards = openStatements.map((statement, index) => {
+  const cards = statements.map((statement, index) => {
     const transactions = Array.isArray(statement.transactions) ? statement.transactions : [];
     const purchases = transactions.filter(item => item && typeof item === 'object').map(item => item as { id?: unknown; merchant?: unknown; date?: unknown; cents?: unknown; nextCents?: unknown; installment?: { current?: unknown; total?: unknown }; allocations?: Array<{ personId?: unknown; cents?: unknown }>; buyerId?: unknown }).map(item => {
       const allocation = item.allocations?.find(value => value.personId === person.id);
@@ -362,6 +361,7 @@ export async function buyerSummary(account: SupabaseAccount) {
       id: typeof statement.id === 'string' ? statement.id : `statement-${index}`,
       card: rawCard ? { issuer: typeof rawCard.issuer === 'string' ? rawCard.issuer : 'Cartão compartilhado', last4: typeof rawCard.last4 === 'string' ? rawCard.last4 : null, dueDay: typeof rawCard.dueDay === 'number' ? rawCard.dueDay : null } : null,
       dueDate: typeof statement.dueDate === 'string' ? statement.dueDate : null,
+      paidAt: typeof statement.paidAt === 'string' ? statement.paidAt : null,
       personalCents: purchases.reduce((total, item) => total + item.cents, 0),
       purchaseCount: purchases.length,
       sharedCount: purchases.filter(item => !item.assigned).length,
@@ -370,7 +370,8 @@ export async function buyerSummary(account: SupabaseAccount) {
       purchases,
     };
   }).filter((item): item is NonNullable<typeof item> => !!item);
-  return { cards, personalCents: cards.reduce((total, card) => total + card.personalCents, 0), purchaseCount: cards.reduce((total, card) => total + card.purchaseCount, 0), pendingCount: cards.reduce((total, card) => total + card.sharedCount, 0), status: cards.length ? 'ready' as const : statements.length && statements.every(statement => statement.paidAt) ? 'all_paid' as const : statements.length ? 'no_purchases' as const : 'no_statement' as const };
+  const openCards = cards.filter(card => !card.paidAt);
+  return { cards, personalCents: openCards.reduce((total, card) => total + card.personalCents, 0), purchaseCount: cards.reduce((total, card) => total + card.purchaseCount, 0), pendingCount: openCards.reduce((total, card) => total + card.sharedCount, 0), paidCount: cards.length - openCards.length, status: cards.length ? 'ready' as const : statements.length && statements.every(statement => statement.paidAt) ? 'all_paid' as const : statements.length ? 'no_purchases' as const : 'no_statement' as const };
 }
 
 export async function createPurchaseDispute(account: SupabaseAccount, input: Record<string, unknown>) {
