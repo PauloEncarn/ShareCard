@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Download as ArrowDownToLine, NavArrowRight as ArrowRight, Check, DoubleCheck as CheckCheck, NavArrowRight as ChevronRight, Cloud, CreditCard, Page as FileText, Dashboard as LayoutDashboard, Plus, Search, Settings as Settings2, Trash as Trash2, StatsUpSquare as TrendingUp, Upload, Group as Users, Wallet, Xmark as X, WarningCircle as CircleAlert, EditPencil as Pencil, Calendar as CalendarDays, LogOut } from 'iconoir-react';
+import { Download as ArrowDownToLine, NavArrowRight as ArrowRight, Check, DoubleCheck as CheckCheck, NavArrowRight as ChevronRight, Cloud, CreditCard, Page as FileText, Dashboard as LayoutDashboard, Plus, Search, Settings as Settings2, Trash as Trash2, StatsUpSquare as TrendingUp, Upload, Group as Users, Wallet, Xmark as X, WarningCircle as CircleAlert, EditPencil as Pencil, Calendar as CalendarDays, LogOut, Copy } from 'iconoir-react';
 import { carryAssignments, colors, emptyState, forecast, money, parseMoney, scaleAllocations, splitEqual, sum, unassigned, validateAllocations, type Allocation, type AppState, type Statement, type Transaction } from '@/lib/model';
 import { readStatement } from '@/lib/pdf';
 import '@/lib/webmcp';
@@ -368,6 +368,41 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
     if (!person) { setMessage('Escolha uma pessoa no filtro para gerar a fatura individual.'); return; }
     void downloadPersonStatement(person, { ...active, transactions: visible });
   }
+  async function copyToClipboard(text: string) {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else {
+        const area = document.createElement('textarea');
+        area.value = text; area.style.position = 'fixed'; area.style.opacity = '0';
+        document.body.appendChild(area); area.select();
+        if (!document.execCommand('copy')) throw new Error('copy_failed');
+        area.remove();
+      }
+      setMessage('Texto copiado. Abra o WhatsApp e cole a mensagem.');
+    } catch { setMessage('Não foi possível copiar automaticamente. Tente novamente.'); }
+  }
+  function statementContext() {
+    if (!active) return '';
+    const card = active.card ? `${active.card.issuer}${active.card.last4 ? ` •••• ${active.card.last4}` : ''}` : 'Cartão compartilhado';
+    return `💳 *${card}*\n📅 Vencimento: ${dateLabel(active.dueDate)}`;
+  }
+  function copyGeneralWhatsapp() {
+    if (!active || !visible.length) { setMessage('Não há lançamentos no filtro atual para copiar.'); return; }
+    const filterName = filter === 'all' ? 'Todos os lançamentos' : filter === 'pending' ? 'Compras pendentes de divisão' : state.people.find(person => person.id === filter)?.name || 'Lançamentos filtrados';
+    const lines = visible.map(transaction => `• ${transaction.date} — ${transaction.merchant}: *${money(transaction.cents)}*${transaction.installment ? ` (${transaction.installment.current}/${transaction.installment.total})` : ''}`);
+    void copyToClipboard(`📌 *Resumo da fatura — ShareCard*\n${statementContext()}\n🔎 ${filterName}\n\n💰 *${filteredTotalLabel}: ${money(filteredTotal)}*\n🧾 ${visible.length} ${visible.length === 1 ? 'lançamento' : 'lançamentos'}\n\n*Compras*\n${lines.join('\n')}\n\n_Resumo gerado pelo ShareCard_`);
+  }
+  function copyPersonWhatsapp() {
+    if (!active || filter === 'all' || filter === 'pending') { setMessage('Escolha uma pessoa no filtro para copiar o resumo individual.'); return; }
+    const person = state.people.find(item => item.id === filter);
+    if (!person) return;
+    const lines = visible.map(transaction => {
+      const share = transaction.allocations.find(allocation => allocation.personId === person.id)?.cents ?? 0;
+      return `• ${transaction.date} — ${transaction.merchant}: *${money(share)}*${transaction.installment ? ` (${transaction.installment.current}/${transaction.installment.total})` : ''}`;
+    });
+    const total = visible.reduce((amount, transaction) => amount + (transaction.allocations.find(allocation => allocation.personId === person.id)?.cents ?? 0), 0);
+    void copyToClipboard(`Olá, *${person.name}*! 👋\n\n📌 *Seu resumo de compras — ShareCard*\n${statementContext()}\n\n💰 *Sua parte: ${money(total)}*\n🧾 ${visible.length} ${visible.length === 1 ? 'compra vinculada' : 'compras vinculadas'}\n\n*Detalhamento*\n${lines.join('\n')}\n\nSe tiver alguma dúvida sobre uma compra, avise o dono do cartão. 🙂`);
+  }
   function editSave(form: FormData) {
     if (!editing) return;
     try {
@@ -419,7 +454,7 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
             return <button className="person-card" key={p.id} onClick={() => router.push('/pessoas/' + encodeURIComponent(p.id))}><div><Avatar name={p.name} color={p.color}/><span><strong>{p.name}</strong><small>{count} lançamentos</small></span><ChevronRight width={17} height={17}/></div><strong className="person-total">{money(amount)}</strong><div className="person-line" style={{ background: p.color + '18' }}><span style={{ width: `${Math.min(100, Math.max(0, amount / Math.max(active.total, 1) * 100))}%`, background: p.color }}/></div></button>;
           })}<button className="add-person-card" onClick={() => openPerson()}><span><Plus width={22} height={22}/></span><strong>Mais alguém na conta?</strong><small>Adicione uma pessoa para dividir</small></button></div></section>}
 
-          {tab === 'transactions' && <ChargeSummary statement={active} people={state.people}/>}
+          {tab === 'transactions' && <><ChargeSummary statement={active} people={state.people}/><div className="whatsapp-actions" aria-label="Compartilhar lançamentos"><button className="button secondary compact" disabled={!visible.length} onClick={copyGeneralWhatsapp}><Copy width={15} height={15}/> Copiar para WhatsApp</button><button className="button secondary compact" disabled={filter === 'all' || filter === 'pending' || !visible.length} title={filter === 'all' || filter === 'pending' ? 'Escolha uma pessoa no filtro para copiar o resumo individual.' : 'Copiar o resumo individual para WhatsApp'} onClick={copyPersonWhatsapp}><Copy width={15} height={15}/> WhatsApp individual</button></div></>}
           {tab === 'transactions' && <section className="panel transaction-panel"><div className="panel-heading"><div><h2>Lançamentos <span className="count-tag">{transactions.length}</span></h2><p>Pesquise, filtre, informe o comprador e corrija cada compra.</p></div><button className="button secondary compact" disabled={filter === 'all' || filter === 'pending'} title={filter === 'all' || filter === 'pending' ? 'Escolha uma pessoa no filtro para gerar a fatura individual.' : 'Baixar fatura individual em PDF'} onClick={exportPersonPdf}><ArrowDownToLine width={15} height={15}/> Fatura individual PDF</button></div><div className="filters"><label className="search-box"><Search width={18} height={18}/><input placeholder="Buscar compra, observação ou pessoa" value={search} onChange={e => setSearch(e.target.value)}/></label><select aria-label="Filtrar por responsável" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">Todos os responsáveis</option><option value="pending">Falta dividir</option>{state.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><select aria-label="Filtrar por categoria" value={category} onChange={e => setCategory(e.target.value)}><option value="all">Todas as categorias</option>{[...new Set(transactions.map(t => t.category))].sort().map(c => <option key={c}>{c}</option>)}</select></div><div className="table-scroll"><table><thead><tr><th>ESTABELECIMENTO</th><th>DATA</th><th>PARCELA</th><th>VALOR</th><th>COMPRADOR / DIVISÃO</th><th><span className="sr-only">Ações</span></th></tr></thead><tbody>{visible.map(t => <tr key={t.id} className={isSharedCost(t) ? 'purchase-shared' : buyerOf(t) ? 'purchase-assigned' : 'purchase-pending'}><td><div className="merchant-cell"><span className={`merchant-icon ${t.kind === 'service' ? 'service' : ''}`}><CreditCard width={17} height={17}/></span><div><strong>{t.merchant}</strong><small>{t.category} · {t.holder}</small>{t.note && <span className="purchase-note">{t.note}</span>}</div></div></td><td className="muted">{t.date}</td><td>{t.installment ? <span className="installment-tag">{t.installment.current} de {t.installment.total}</span> : <span className="muted">À vista</span>}</td><td className="amount-cell">{money(t.cents)}</td><td className="buyer-assignment-cell">{isSharedCost(t) ? <span className="shared-label">{t.allocations.length ? `Rateado entre ${t.allocations.length}` : 'Aguardando compradores'}</span> : <><span className="purchase-control-label">Quem comprou</span><select className="buyer-select" aria-label={`Comprador de ${t.merchant}`} value={buyerOf(t) ?? ''} onChange={e => setBuyer(t.id, e.target.value)}><option value="">Indicar comprador</option>{state.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><span className="purchase-control-label">Quem paga</span><div className="assign-cell"><select aria-label={`Responsável por ${t.merchant}, ${t.date}, ${money(t.cents)}`} value={t.allocations.length === 1 && sum(t.allocations) === t.cents ? t.allocations[0].personId : t.allocations.length ? '__split' : ''} onChange={e => { if (e.target.value === '__split') openSplit(t); else assign(t.id, e.target.value); }} className={!t.allocations.length ? 'unassigned-select' : ''}><option value="">Definir pessoa</option>{t.allocations.length > 0 && <option value="__split">{t.allocations.length > 1 ? `Dividido entre ${t.allocations.length}` : 'Divisão parcial'}</option>}{state.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select><button className="icon-button" aria-label={`Dividir ${t.merchant}`} onClick={() => openSplit(t)}><Users width={17} height={17}/></button></div></>}</td><td><button className="icon-button" aria-label={`Editar ${t.merchant}`} onClick={() => { setEditing(t); setFormError(''); }}><Pencil width={15} height={15}/></button></td></tr>)}</tbody></table>{!visible.length && <div className="empty-table">Nenhum lançamento corresponde aos filtros.</div>}</div><div className="table-footer"><span>{visible.length} de {transactions.length} lançamentos</span><span>{filteredTotalLabel} <strong>{money(filteredTotal)}</strong></span></div></section>}
           </>}
         </>}

@@ -18,6 +18,7 @@
 }
 textarea:focus-visible{outline:3px solid #8c97ff;outline-offset:3px}
 .purchase-control-label{display:block;font-size:.75rem;color:#626a80;margin:3px 0 4px}
+.whatsapp-actions{display:flex;justify-content:flex-end;gap:9px;margin:-4px 0 16px}.whatsapp-actions .button:first-child{border-color:#b7e8d7;background:#f1fcf7;color:#15785c}.whatsapp-actions .button:first-child:hover:not(:disabled){background:#e3f8ee}@media(max-width:600px){.whatsapp-actions{display:grid;grid-template-columns:1fr 1fr;margin-top:0}.whatsapp-actions .button{min-height:42px;padding:8px;font-size:.77rem;white-space:normal;line-height:1.2}}
 @media(prefers-reduced-motion:reduce){.ranking-track>span,.budget-track>span{transition:none}}
 
 /* A sessão é confirmada antes de exibir dados. O esqueleto preserva a estrutura
