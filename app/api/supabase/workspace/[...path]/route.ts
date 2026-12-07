@@ -1,5 +1,5 @@
 import { accountFromAccessToken, IdentityError } from '@/lib/supabase/identity';
-import { buyerSummary, cards, createCard, deleteCard, deleteDocument, documentUrl, documents, invite, invitationStatuses, members, people, resetCards, revokeMember, savePerson, saveWorkspace, updateCard, uploadAvatar, uploadDocument, workspace } from '@/lib/supabase/workspace';
+import { buyerSummary, cards, createCard, createPurchaseDispute, deleteCard, deleteDocument, documentUrl, documents, invite, invitationStatuses, members, people, resetCards, revokeMember, savePerson, saveWorkspace, updateCard, uploadAvatar, uploadDocument, workspace } from '@/lib/supabase/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,6 +41,7 @@ async function handle(request: Request, context: Context) {
     if (path === 'people') return Response.json(await savePerson(account, body), { status: 201, headers });
     if (path.startsWith('people/')) return Response.json(await savePerson(account, body, path.slice('people/'.length)), { headers });
     if (path === 'invites') return Response.json(await invite(account, body.email, body.personId), { status: 201, headers });
+    if (path === 'disputes') return Response.json(await createPurchaseDispute(account, body), { status: 201, headers });
     if (path === 'members/revoke') return Response.json(await revokeMember(account, body.userId), { headers });
     throw new IdentityError(404, 'Rota não encontrada.');
   } catch (error) {

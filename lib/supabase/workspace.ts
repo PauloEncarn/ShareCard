@@ -8,6 +8,7 @@ type PersonRow = { id: string; master_id: string; account_id: string | null; nam
 type ProfileRow = { id: string; master_id: string; role: 'master' | 'buyer'; name: string; active: boolean };
 type StatementRow = { id: string; master_id: string; card_id: string; due_date: string; filename: string; storage_path: string; sha256: string; size_bytes: number; created_at: string };
 type InvitationRow = { person_id: string | null; expires_at: string; used_at: string | null; created_at: string };
+type DisputeRow = { transaction_source_id: string; status: 'open' | 'resolved' | 'dismissed'; reason: string | null };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const code = () => randomBytes(32).toString('hex');
 const text = (value: unknown, label: string, max: number) => {
@@ -322,12 +323,18 @@ export async function buyerSummary(account: SupabaseAccount) {
   const person = state.people?.find(item => item.id === databasePerson.id);
   const statements = Array.isArray(state.statements) ? state.statements : [];
   if (!person) return { cards: [], personalCents: 0, purchaseCount: 0, pendingCount: 0, status: 'person_not_in_workspace' as const };
-  const cards = statements.map((statement, index) => {
+  const sourceIds = statements.flatMap(statement => Array.isArray(statement.transactions) ? statement.transactions.map(item => item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id : null).filter((id): id is string => !!id) : []);
+  const disputesResult = sourceIds.length ? await admin.from('purchase_disputes').select('transaction_source_id, status, reason').eq('master_id', account.masterId).eq('buyer_account_id', account.id).in('transaction_source_id', sourceIds).returns<DisputeRow[]>() : { data: [], error: null };
+  if (disputesResult.error && !/purchase_disputes/i.test(disputesResult.error.message || '')) throw new IdentityError(503, 'Não foi possível carregar suas contestações.');
+  const disputes = new Map((disputesResult.data || []).map(dispute => [dispute.transaction_source_id, { status: dispute.status, reason: dispute.reason }]));
+  const openStatements = statements.filter(statement => statement.paidAt !== undefined && statement.paidAt !== null ? false : true);
+  const cards = openStatements.map((statement, index) => {
     const transactions = Array.isArray(statement.transactions) ? statement.transactions : [];
-    const purchases = transactions.filter(item => item && typeof item === 'object').map(item => item as { merchant?: unknown; date?: unknown; allocations?: Array<{ personId?: unknown; cents?: unknown }>; buyerId?: unknown }).map(item => {
+    const purchases = transactions.filter(item => item && typeof item === 'object').map(item => item as { id?: unknown; merchant?: unknown; date?: unknown; allocations?: Array<{ personId?: unknown; cents?: unknown }>; buyerId?: unknown }).map(item => {
       const allocation = item.allocations?.find(value => value.personId === person.id);
-      return allocation && typeof allocation.cents === 'number' ? { merchant: typeof item.merchant === 'string' ? item.merchant : 'Compra', date: typeof item.date === 'string' ? item.date : '', cents: allocation.cents, assigned: item.buyerId === person.id } : null;
-    }).filter((item): item is { merchant: string; date: string; cents: number; assigned: boolean } => !!item);
+      const id = typeof item.id === 'string' ? item.id : '';
+      return allocation && typeof allocation.cents === 'number' ? { id, merchant: typeof item.merchant === 'string' ? item.merchant : 'Compra', date: typeof item.date === 'string' ? item.date : '', cents: allocation.cents, assigned: item.buyerId === person.id, dispute: disputes.get(id) || null } : null;
+    }).filter((item): item is { id: string; merchant: string; date: string; cents: number; assigned: boolean; dispute: { status: 'open' | 'resolved' | 'dismissed'; reason: string | null } | null } => !!item);
     if (!purchases.length) return null;
     const rawCard = statement.card && typeof statement.card === 'object' ? statement.card as { issuer?: unknown; last4?: unknown; dueDay?: unknown } : null;
     return {
@@ -340,7 +347,28 @@ export async function buyerSummary(account: SupabaseAccount) {
       purchases,
     };
   }).filter((item): item is NonNullable<typeof item> => !!item);
-  return { cards, personalCents: cards.reduce((total, card) => total + card.personalCents, 0), purchaseCount: cards.reduce((total, card) => total + card.purchaseCount, 0), pendingCount: cards.reduce((total, card) => total + card.sharedCount, 0), status: cards.length ? 'ready' as const : statements.length ? 'no_purchases' as const : 'no_statement' as const };
+  return { cards, personalCents: cards.reduce((total, card) => total + card.personalCents, 0), purchaseCount: cards.reduce((total, card) => total + card.purchaseCount, 0), pendingCount: cards.reduce((total, card) => total + card.sharedCount, 0), status: cards.length ? 'ready' as const : statements.length && statements.every(statement => statement.paidAt) ? 'all_paid' as const : statements.length ? 'no_purchases' as const : 'no_statement' as const };
+}
+
+export async function createPurchaseDispute(account: SupabaseAccount, input: Record<string, unknown>) {
+  if (account.role !== 'buyer') throw new IdentityError(403, 'A contestação é destinada ao comprador vinculado à compra.');
+  const transactionId = text(input.transactionId, 'Compra', 100);
+  const reason = input.reason === undefined || input.reason === null || input.reason === '' ? null : text(input.reason, 'Mensagem', 1000);
+  const admin = createSupabaseAdminClient();
+  const [workspaceResult, personResult] = await Promise.all([
+    admin.from('workspaces').select('state').eq('master_id', account.masterId).maybeSingle<{ state: unknown }>(),
+    admin.from('people').select('id').eq('master_id', account.masterId).eq('account_id', account.id).maybeSingle<{ id: string }>(),
+  ]);
+  if (workspaceResult.error || !workspaceResult.data?.state || personResult.error || !personResult.data) throw new IdentityError(404, 'Não foi possível localizar esta compra no seu espaço.');
+  const state = workspaceResult.data.state as { statements?: Array<{ transactions?: Array<{ id?: unknown; merchant?: unknown; cents?: unknown; allocations?: Array<{ personId?: unknown; cents?: unknown }> }> }> };
+  const transaction = state.statements?.flatMap(statement => statement.transactions || []).find(item => item?.id === transactionId && item.allocations?.some(allocation => allocation.personId === personResult.data!.id && typeof allocation.cents === 'number' && allocation.cents !== 0));
+  const merchant = transaction && typeof transaction.merchant === 'string' ? transaction.merchant : null;
+  const transactionCents = transaction && Number.isSafeInteger(transaction.cents) ? transaction.cents : null;
+  if (!merchant || transactionCents === null) throw new IdentityError(403, 'Você só pode contestar compras vinculadas ao seu perfil.');
+  const inserted = await admin.from('purchase_disputes').insert({ master_id: account.masterId, buyer_account_id: account.id, person_id: personResult.data.id, transaction_source_id: transactionId, merchant: merchant.slice(0, 150), cents: transactionCents, reason }).select('id, status, created_at').maybeSingle();
+  if (inserted.error?.code === '23505') throw new IdentityError(409, 'Esta compra já foi contestada.');
+  if (inserted.error || !inserted.data) throw new IdentityError(503, 'Não foi possível registrar a contestação.');
+  return { id: inserted.data.id, status: inserted.data.status, createdAt: inserted.data.created_at };
 }
 
 export async function saveWorkspace(account: SupabaseAccount, input: Record<string, unknown>) {
