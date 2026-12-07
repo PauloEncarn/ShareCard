@@ -8,6 +8,7 @@ import '@/lib/webmcp';
 import { useRouter } from 'next/navigation';
 import { useOrganizerState } from './state-provider';
 import { PeopleWorkspace, ChargeSummary } from './people-workspace';
+import { BuyerCardExperience } from './buyer-card-experience';
 import CloudWorkspace from './conta/workspace';
 import { downloadPersonStatement } from '@/lib/person-statement-pdf';
 import { buyerOf, isSharedCost, withSharedCharges, type Person } from '@/lib/model';
@@ -16,8 +17,8 @@ const dateLabel = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateStrin
 const monthLabel = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 const initials = (name: string) => name.split(' ').filter(Boolean).slice(0, 2).map(n => n[0]).join('');
 type CloudCard = { id: string; name: string; dueDay: number; issuer?: string; last4?: string | null; statementIds?: string[]; statementDueDates?: string[] };
-type BuyerPurchase = { id: string; merchant: string; date: string; cents: number; assigned: boolean; dispute?: { status: 'open' | 'resolved' | 'dismissed'; reason: string | null } | null };
-type BuyerCardSummary = { id: string; card: { issuer: string; last4: string | null; dueDay: number | null } | null; dueDate: string | null; personalCents: number; purchaseCount: number; sharedCount: number; purchases: BuyerPurchase[] };
+type BuyerPurchase = { id: string; merchant: string; date: string; cents: number; assigned: boolean; installment?: { current: number; total: number } | null; futureCents?: number; dispute?: { status: 'open' | 'resolved' | 'dismissed'; reason: string | null } | null };
+type BuyerCardSummary = { id: string; card: { issuer: string; last4: string | null; dueDay: number | null } | null; dueDate: string | null; personalCents: number; purchaseCount: number; sharedCount: number; forecastCents?: number; forecastCount?: number; purchases: BuyerPurchase[] };
 type BuyerSummary = { cards: BuyerCardSummary[]; personalCents: number; purchaseCount: number; pendingCount: number; status?: 'ready' | 'no_purchases' | 'no_statement' | 'all_paid' | 'person_not_linked' | 'person_not_in_workspace' };
 type CloudPerson = Person & { masterId?: string; version: number };
 type InvitationStatus = { status: 'accepted' | 'pending' | 'expired' | 'not_sent'; at?: string };
@@ -516,6 +517,8 @@ function OverviewHighlights({ transactions, people, onTransactions }: { transact
 }
 
 function BuyerPanel({ summary, onDispute = purchase => window.dispatchEvent(new CustomEvent<BuyerPurchase>('sharecard:open-dispute', { detail: purchase })) }: { summary: BuyerSummary | null; onDispute?: (purchase: BuyerPurchase) => void }) {
+  return <BuyerCardExperience summary={summary} onDispute={onDispute} />;
+  /*
   if (!summary?.cards.length) {
     const message = summary?.status === 'all_paid'
       ? 'Não há compras em aberto. As faturas vinculadas ao seu perfil já foram marcadas como pagas.'
@@ -527,4 +530,5 @@ function BuyerPanel({ summary, onDispute = purchase => window.dispatchEvent(new 
     return <section className="empty-workspace"><span className="pill">SEU ESPAÇO</span><h2>Suas compras aparecerão aqui.</h2><p>{message}</p><a className="button primary" href="/cartoes">Ver cartões e faturas <ArrowRight width={18}/></a></section>;
   }
   return <section className="buyer-overview"><div className="buyer-context buyer-context-open"><div><span className="eyebrow">COMPRAS EM ABERTO</span><h2>O que ainda precisa da sua atenção.</h2><p>As faturas marcadas como pagas pelo dono do cartão saem desta lista automaticamente.</p></div><span className="buyer-open-count">{summary.cards.length} {summary.cards.length === 1 ? 'cartão' : 'cartões'}</span></div><div className="stats-grid"><article className="stat-card main-stat"><div className="stat-label">Sua parte em aberto <Wallet width={19}/></div><strong>{money(summary.personalCents)}</strong><div className="stat-foot">{summary.cards.length} {summary.cards.length === 1 ? 'cartão com compras' : 'cartões com compras'}</div></article><article className="stat-card"><div className="stat-label">Compras vinculadas <CreditCard width={19}/></div><strong>{summary.purchaseCount}</strong><small>Valores que fazem parte da sua divisão</small></article><article className="stat-card"><div className="stat-label">Compras divididas <Settings2 width={19}/></div><strong>{summary.pendingCount}</strong><small>Itens compartilhados com outras pessoas</small></article></div><section className="buyer-card-list">{summary.cards.map(card => <section className="panel transaction-panel buyer-purchases" key={card.id}><div className="panel-heading buyer-card-heading"><div><span className="eyebrow">{card.card?.issuer || 'CARTÃO COMPARTILHADO'}{card.card?.last4 ? ` · •••• ${card.card.last4}` : ''}</span><h2>{card.dueDate ? `Fatura com vencimento em ${dateLabel(card.dueDate)}` : 'Fatura vinculada ao seu perfil'}</h2><p>{card.purchaseCount} {card.purchaseCount === 1 ? 'compra' : 'compras'} · sua parte: <strong>{money(card.personalCents)}</strong></p></div><span className="soft-tag">{card.sharedCount ? `${card.sharedCount} dividida${card.sharedCount > 1 ? 's' : ''}` : 'Suas compras'}</span></div><div className="buyer-purchase-list">{card.purchases.map((purchase, index) => <article className="buyer-purchase-row" key={`${card.id}-${purchase.id || index}`}><div className="buyer-purchase-main"><span className="buyer-purchase-date">{purchase.date || '—'}</span><div><strong>{purchase.merchant}</strong><small>{purchase.assigned ? 'Compra indicada para você' : 'Compra dividida com o grupo'}</small></div></div><div className="buyer-purchase-action"><strong>{money(purchase.cents)}</strong>{purchase.dispute ? <span className={purchase.dispute.status === 'open' ? 'dispute-status open' : 'dispute-status'}>{purchase.dispute.status === 'open' ? 'Em análise' : purchase.dispute.status === 'resolved' ? 'Resolvida' : 'Encerrada'}</span> : <button className="text-button dispute-button" onClick={() => onDispute(purchase)}>Não reconheço</button>}</div></article>)}</div></section>)}</section></section>;
+  */
 }

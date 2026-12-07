@@ -330,11 +330,17 @@ export async function buyerSummary(account: SupabaseAccount) {
   const openStatements = statements.filter(statement => statement.paidAt !== undefined && statement.paidAt !== null ? false : true);
   const cards = openStatements.map((statement, index) => {
     const transactions = Array.isArray(statement.transactions) ? statement.transactions : [];
-    const purchases = transactions.filter(item => item && typeof item === 'object').map(item => item as { id?: unknown; merchant?: unknown; date?: unknown; allocations?: Array<{ personId?: unknown; cents?: unknown }>; buyerId?: unknown }).map(item => {
+    const purchases = transactions.filter(item => item && typeof item === 'object').map(item => item as { id?: unknown; merchant?: unknown; date?: unknown; cents?: unknown; nextCents?: unknown; installment?: { current?: unknown; total?: unknown }; allocations?: Array<{ personId?: unknown; cents?: unknown }>; buyerId?: unknown }).map(item => {
       const allocation = item.allocations?.find(value => value.personId === person.id);
       const id = typeof item.id === 'string' ? item.id : '';
-      return allocation && typeof allocation.cents === 'number' ? { id, merchant: typeof item.merchant === 'string' ? item.merchant : 'Compra', date: typeof item.date === 'string' ? item.date : '', cents: allocation.cents, assigned: item.buyerId === person.id, dispute: disputes.get(id) || null } : null;
-    }).filter((item): item is { id: string; merchant: string; date: string; cents: number; assigned: boolean; dispute: { status: 'open' | 'resolved' | 'dismissed'; reason: string | null } | null } => !!item);
+      const installment = item.installment && Number.isInteger(item.installment.current) && Number.isInteger(item.installment.total) ? { current: item.installment.current as number, total: item.installment.total as number } : null;
+      const allocationCents = allocation && typeof allocation.cents === 'number' ? allocation.cents : null;
+      const itemCents = typeof item.cents === 'number' ? item.cents : null;
+      const nextCents = typeof item.nextCents === 'number' ? item.nextCents : null;
+      if (allocationCents === null) return null;
+      const futureCents = installment && installment.current < installment.total ? (nextCents !== null && itemCents !== null && itemCents !== 0 ? Math.round(allocationCents * nextCents / itemCents) : allocationCents) : 0;
+      return { id, merchant: typeof item.merchant === 'string' ? item.merchant : 'Compra', date: typeof item.date === 'string' ? item.date : '', cents: allocationCents, assigned: item.buyerId === person.id, installment, futureCents, dispute: disputes.get(id) || null };
+    }).filter((item): item is { id: string; merchant: string; date: string; cents: number; assigned: boolean; installment: { current: number; total: number } | null; futureCents: number; dispute: { status: 'open' | 'resolved' | 'dismissed'; reason: string | null } | null } => item !== null);
     if (!purchases.length) return null;
     const rawCard = statement.card && typeof statement.card === 'object' ? statement.card as { issuer?: unknown; last4?: unknown; dueDay?: unknown } : null;
     return {
@@ -344,6 +350,8 @@ export async function buyerSummary(account: SupabaseAccount) {
       personalCents: purchases.reduce((total, item) => total + item.cents, 0),
       purchaseCount: purchases.length,
       sharedCount: purchases.filter(item => !item.assigned).length,
+      forecastCents: purchases.reduce((total, item) => total + item.futureCents, 0),
+      forecastCount: purchases.filter(item => item.futureCents !== 0).length,
       purchases,
     };
   }).filter((item): item is NonNullable<typeof item> => !!item);
