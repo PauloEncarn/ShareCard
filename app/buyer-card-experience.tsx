@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { CreditCard, NavArrowLeft, NavArrowRight, Wallet } from 'iconoir-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CreditCard, NavArrowLeft, NavArrowRight, StatsUpSquare, Wallet } from 'iconoir-react';
 
 type BuyerPurchase = {
   id: string;
@@ -35,11 +35,15 @@ const theme = (issuer?: string) => {
   if (normalized.includes('caixa')) return 'caixa';
   return 'itau';
 };
+const monthKey = (value: string | null) => value ? value.slice(0, 7) : 'sem-data';
+const monthLabel = (value: string) => value === 'sem-data' ? 'Sem data' : new Date(`${value}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '');
+const cardStatus = (card: BuyerCardSummary) => card.paidAt ? { label: 'Pagamento efetuado', tone: 'paid' } : card.dueDate && card.dueDate < new Date().toISOString().slice(0, 10) ? { label: 'Atrasado', tone: 'overdue' } : { label: 'Pendente', tone: 'pending' };
 
 export function BuyerCardExperience({ summary, onDispute }: { summary: BuyerSummary | null; onDispute: (purchase: BuyerPurchase) => void }) {
   const [active, setActive] = useState(0);
   const [view, setView] = useState<'open' | 'forecast'>('open');
   const cards = summary?.cards ?? [];
+  const months = useMemo(() => [...new Set([...cards].sort((a, b) => (b.dueDate || '').localeCompare(a.dueDate || '')).map(card => monthKey(card.dueDate)))].slice(0, 4), [cards]);
   useEffect(() => setActive(current => Math.min(current, Math.max(0, cards.length - 1))), [cards.length]);
 
   if (!cards.length) {
@@ -53,6 +57,7 @@ export function BuyerCardExperience({ summary, onDispute }: { summary: BuyerSumm
   const move = (direction: number) => setActive(current => (current + direction + cards.length) % cards.length);
   const futurePurchases = card.purchases.filter(purchase => (purchase.futureCents ?? 0) > 0);
   const issuer = card.card?.issuer || 'Cartão compartilhado';
+  const status = cardStatus(card);
   const sixMonthProjection = Array.from({ length: 6 }, (_, month) => ({ month, cents: cards.reduce((total, item) => total + item.purchases.reduce((subtotal, purchase) => {
     const remaining = purchase.installment ? purchase.installment.total - purchase.installment.current : 0;
     return subtotal + (month < remaining ? purchase.futureCents ?? 0 : 0);
@@ -61,18 +66,18 @@ export function BuyerCardExperience({ summary, onDispute }: { summary: BuyerSumm
   const monthName = (offset: number) => new Intl.DateTimeFormat('pt-BR', { month: 'short' }).format(new Date(new Date().getFullYear(), new Date().getMonth() + offset + 1, 1)).replace('.', '');
 
   return <section className="buyer-overview buyer-card-experience">
-    <div className="buyer-context buyer-context-open"><div><span className="eyebrow">MINHAS COMPRAS</span><h2>Um cartão por vez, tudo mais claro.</h2><p>Veja suas compras em aberto, o histórico pago e antecipe as próximas faturas.</p></div><span className="buyer-open-count">{cards.filter(item => !item.paidAt).length} {cards.filter(item => !item.paidAt).length === 1 ? 'em aberto' : 'em aberto'} · {cards.filter(item => item.paidAt).length} pagos</span></div>
+    <div className="buyer-context buyer-context-open"><div><span className="eyebrow">SEU ACOMPANHAMENTO</span><h2>Compras claras, mês a mês.</h2><p>Consulte cada fatura ou veja o cenário completo das suas despesas.</p></div><span className="buyer-open-count">{cards.filter(item => !item.paidAt).length} em aberto · {cards.filter(item => item.paidAt).length} no histórico</span></div>
     <div className="stats-grid buyer-stats"><article className="stat-card main-stat"><div className="stat-label">Sua parte em aberto <Wallet width={19}/></div><strong>{money(summary?.personalCents ?? 0)}</strong><div className="stat-foot">Em todos os seus cartões</div></article><article className="stat-card"><div className="stat-label">Compras vinculadas <CreditCard width={19}/></div><strong>{summary?.purchaseCount ?? 0}</strong><small>Itens distribuídos no seu perfil</small></article></div>
 
     <section className="buyer-card-navigator" aria-label="Navegação entre cartões">
       <button className="buyer-card-arrow" aria-label="Cartão anterior" onClick={() => move(-1)}><NavArrowLeft width={22}/></button>
-      <div className={`buyer-visual-card ${theme(issuer)} ${card.paidAt ? 'paid' : ''}`}><div className="buyer-card-top"><span>{issuer}</span><CreditCard width={29}/></div><div className="buyer-card-chip"/><div className="buyer-card-number">•••• {card.card?.last4 || '0000'}</div><div className="buyer-card-bottom"><span>{card.paidAt ? `pago em ${dateLabel(card.paidAt)}` : 'seu cartão compartilhado'}</span><strong>vence dia {card.card?.dueDay ?? '—'}</strong></div></div>
+      <div className={`buyer-visual-card ${theme(issuer)}`}><div className="buyer-card-top"><span>{issuer}</span><CreditCard width={29}/></div><div className="buyer-card-chip"/><div className="buyer-card-number">•••• {card.card?.last4 || '0000'}</div><div className="buyer-card-bottom"><span>vencimento</span><strong>dia {card.card?.dueDay ?? '—'}</strong></div></div>
       <button className="buyer-card-arrow" aria-label="Próximo cartão" onClick={() => move(1)}><NavArrowRight width={22}/></button>
     </section>
     <div className="buyer-card-pagination">{cards.map((item, index) => <button key={item.id} aria-label={`Ver cartão ${index + 1}`} className={index === active ? 'active' : ''} onClick={() => setActive(index)}/>)}</div>
 
-    <div className="buyer-view-tabs" role="tablist"><button role="tab" aria-selected={view === 'open'} className={view === 'open' ? 'active' : ''} onClick={() => setView('open')}>{card.paidAt ? 'Histórico pago' : 'Em aberto'}</button><button role="tab" aria-selected={view === 'forecast'} className={view === 'forecast' ? 'active' : ''} onClick={() => setView('forecast')}>Previsão · 6 meses</button></div>
-    {view === 'open' ? <section className="panel transaction-panel buyer-purchases"><div className="panel-heading buyer-card-heading"><div><span className="eyebrow">{issuer}{card.card?.last4 ? ` · •••• ${card.card.last4}` : ''}</span><h2>{card.paidAt ? `Fatura paga em ${dateLabel(card.paidAt)}` : card.dueDate ? `Fatura com vencimento em ${dateLabel(card.dueDate)}` : 'Fatura vinculada ao seu perfil'}</h2><p>{card.purchaseCount} {card.purchaseCount === 1 ? 'compra' : 'compras'} · sua parte: <strong>{money(card.personalCents)}</strong></p></div><span className={card.paidAt ? 'paid-tag' : 'soft-tag'}>{card.paidAt ? 'Paga' : card.sharedCount ? `${card.sharedCount} dividida${card.sharedCount > 1 ? 's' : ''}` : 'Suas compras'}</span></div><PurchaseList purchases={card.purchases} onDispute={onDispute}/></section> : <section className="panel buyer-forecast-panel"><div className="panel-heading"><div><span className="eyebrow">PRÓXIMOS 6 MESES</span><h2>Seu ritmo de gastos futuros.</h2><p>Estimativa baseada somente nas parcelas restantes, em todos os seus cartões.</p></div><strong className="forecast-total">{money(sixMonthProjection.reduce((total, item) => total + item.cents, 0))}</strong></div><div className="buyer-projection-chart">{sixMonthProjection.map(item => <div key={item.month}><strong>{money(item.cents)}</strong><div className="buyer-projection-bar"><span style={{ height: `${Math.max(4, item.cents / projectionMax * 100)}%` }}/></div><small>{monthName(item.month)}</small></div>)}</div>{futurePurchases.length ? <div className="buyer-purchase-list"><PurchaseList purchases={futurePurchases} forecast/></div> : <div className="buyer-forecast-empty"><CreditCard width={26}/><strong>Nenhuma parcela futura neste cartão.</strong><span>O gráfico ainda considera as parcelas dos seus demais cartões.</span></div>}</section>}
+    <div className="buyer-main-tabs" role="tablist"><button role="tab" aria-selected={view === 'open'} className={view === 'open' ? 'active' : ''} onClick={() => setView('open')}><CreditCard width={16}/> Minhas compras</button><button role="tab" aria-selected={view === 'forecast'} className={view === 'forecast' ? 'active' : ''} onClick={() => setView('forecast')}><StatsUpSquare width={16}/> Dados gerais</button></div>
+    {view === 'open' ? <><div className="buyer-months">{months.map(month => <button key={month} className={monthKey(card.dueDate) === month ? 'active' : ''} onClick={() => setActive(Math.max(0, cards.findIndex(item => monthKey(item.dueDate) === month)))}>{monthLabel(month)}</button>)}</div><section className="panel transaction-panel buyer-purchases"><div className="panel-heading buyer-card-heading"><div><span className="eyebrow">FATURA {monthLabel(monthKey(card.dueDate))}</span><h2>{issuer} · •••• {card.card?.last4 || '0000'}</h2><p>Vencimento em <strong>{card.dueDate ? dateLabel(card.dueDate) : '—'}</strong> · {card.purchaseCount} {card.purchaseCount === 1 ? 'compra' : 'compras'}</p></div><span className={`statement-status ${status.tone}`}>{status.label}</span></div><PurchaseList purchases={card.purchases} onDispute={onDispute}/></section></> : <section className="buyer-data-space"><div className="buyer-data-summary"><article><span>Em aberto</span><strong>{money(summary?.personalCents ?? 0)}</strong><small>Faturas pendentes</small></article><article><span>Compras</span><strong>{summary?.purchaseCount ?? 0}</strong><small>Nos meses visíveis</small></article><article><span>Cartões</span><strong>{cards.length}</strong><small>Com movimentação</small></article></div><section className="panel buyer-forecast-panel"><div className="panel-heading"><div><span className="eyebrow">PREVISÃO</span><h2>Próximos 6 meses</h2><p>Parcelas já existentes em todos os cartões.</p></div><strong className="forecast-total">{money(sixMonthProjection.reduce((total, item) => total + item.cents, 0))}</strong></div><div className="buyer-projection-chart">{sixMonthProjection.map(item => <div key={item.month}><strong>{money(item.cents)}</strong><div className="buyer-projection-bar"><span style={{ height: `${Math.max(4, item.cents / projectionMax * 100)}%` }}/></div><small>{monthName(item.month)}</small></div>)}</div></section></section>}
   </section>;
 }
 
