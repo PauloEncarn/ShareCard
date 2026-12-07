@@ -20,6 +20,7 @@ type CloudCard = { id: string; name: string; dueDay: number; issuer?: string; la
 type BuyerPurchase = { id: string; merchant: string; date: string; cents: number; assigned: boolean; installment?: { current: number; total: number } | null; futureCents?: number; dispute?: { status: 'open' | 'resolved' | 'dismissed'; reason: string | null } | null };
 type BuyerCardSummary = { id: string; card: { issuer: string; last4: string | null; dueDay: number | null } | null; dueDate: string | null; personalCents: number; purchaseCount: number; sharedCount: number; forecastCents?: number; forecastCount?: number; purchases: BuyerPurchase[] };
 type BuyerSummary = { cards: BuyerCardSummary[]; personalCents: number; purchaseCount: number; pendingCount: number; status?: 'ready' | 'no_purchases' | 'no_statement' | 'all_paid' | 'person_not_linked' | 'person_not_in_workspace' };
+type MasterDispute = { transaction_source_id: string; status: 'open' | 'resolved' | 'dismissed'; reason: string | null; person_id: string; merchant: string; cents: number; created_at: string };
 type CloudPerson = Person & { masterId?: string; version: number };
 type InvitationStatus = { status: 'accepted' | 'pending' | 'expired' | 'not_sent'; at?: string };
 const localHost = typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
@@ -87,6 +88,7 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
   const [cloudAccountName, setCloudAccountName] = useState('');
   const [cloudBuyer, setCloudBuyer] = useState(false);
   const [buyerSummary, setBuyerSummary] = useState<BuyerSummary | null>(null);
+  const [masterDisputes, setMasterDisputes] = useState<MasterDispute[]>([]);
   const [invitationStatuses, setInvitationStatuses] = useState<Record<string, InvitationStatus>>({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -121,7 +123,8 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
   const pending = transactions.reduce((n, t) => n + unassigned(t), 0);
   const pendingCount = transactions.filter(t => unassigned(t) !== 0).length;
   const projections = active ? forecast(active, forecastPerson === 'all' ? undefined : forecastPerson) : [];
-  const visible = transactions.filter(t => `${t.merchant} ${t.holder} ${t.note ?? ''} ${state.people.find(p => p.id === buyerOf(t))?.name ?? ''}`.toLowerCase().includes(search.toLowerCase()) && (filter === 'all' || (filter === 'pending' ? unassigned(t) !== 0 : t.allocations.some(a => a.personId === filter))) && (category === 'all' || t.category === category));
+  const disputeByTransaction = new Map(masterDisputes.filter(dispute => dispute.status === 'open').map(dispute => [dispute.transaction_source_id, dispute]));
+  const visible = transactions.filter(t => `${t.merchant} ${t.holder} ${t.note ?? ''} ${state.people.find(p => p.id === buyerOf(t))?.name ?? ''}`.toLowerCase().includes(search.toLowerCase()) && (filter === 'all' || (filter === 'pending' ? unassigned(t) !== 0 : filter === 'disputed' ? disputeByTransaction.has(t.id) : t.allocations.some(a => a.personId === filter))) && (category === 'all' || t.category === category));
   const nubankStatement = active?.card?.issuer?.toLocaleLowerCase() === 'nubank';
   const isUnfilteredStatement = !search && filter === 'all' && category === 'all';
   const filteredTotal = nubankStatement && isUnfilteredStatement && active ? active.total : sum(visible);
@@ -157,6 +160,8 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
         const cards = await cardsResponse.json() as CloudCard[];
         setCloudCards(cards);
         setImportFallbackCardId('');
+        const disputesResponse = await fetch(cloudEndpoint('disputes'), { credentials: 'same-origin', cache: 'no-store' });
+        if (disputesResponse.ok) setMasterDisputes(await disputesResponse.json() as MasterDispute[]);
       } catch { /* The standalone organizer continues to support an offline draft. */ }
       finally { setAccountResolved(true); }
     };
@@ -513,7 +518,21 @@ function OverviewHighlights({ transactions, people, onTransactions }: { transact
       <article className="highlight-card"><span>COMPRAS MAIS ALTAS</span>{highest.length ? <ol>{highest.map(transaction => <li key={transaction.id}><b><CreditCard width={15}/></b><strong>{transaction.merchant}</strong><em>{money(transaction.cents)}</em></li>)}</ol> : <p>Nenhuma compra para analisar.</p>}</article>
       <article className="highlight-card accent"><span>PARCELAS TERMINANDO</span>{ending.length ? <ol>{ending.map(transaction => <li key={transaction.id}><b>{transaction.installment?.current}/{transaction.installment?.total}</b><strong>{transaction.merchant}</strong><em>{money(transaction.cents)}</em></li>)}</ol> : <p>Nenhuma parcela termina nesta fatura.</p>}</article>
     </div>
+    <MasterDisputesNotice />
   </section>;
+}
+
+function MasterDisputesNotice() {
+  const [disputes, setDisputes] = useState<MasterDispute[]>([]);
+  useEffect(() => {
+    void fetch(cloudEndpoint('disputes'), { credentials: 'same-origin', cache: 'no-store' })
+      .then(response => response.ok ? response.json() : [])
+      .then(result => setDisputes(Array.isArray(result) ? result as MasterDispute[] : []))
+      .catch(() => setDisputes([]));
+  }, []);
+  const open = disputes.filter(dispute => dispute.status === 'open');
+  if (!open.length) return null;
+  return <section className="disputes-panel" aria-live="polite"><div><span className="eyebrow">CONTESTADAS</span><h2>{open.length} {open.length === 1 ? 'compra precisa' : 'compras precisam'} da sua revisão</h2><p>Itens que um comprador marcou como não reconhecidos.</p></div><a className="button danger-outline compact" href="/organizador/lancamentos">Revisar lançamentos</a><div className="disputes-list">{open.map(dispute => <article key={dispute.transaction_source_id}><span className="dispute-dot"/><div><strong>{dispute.merchant}</strong><small>Compra contestada{dispute.reason ? ` · “${dispute.reason}”` : ''}</small></div><b>{money(dispute.cents)}</b></article>)}</div></section>;
 }
 
 function BuyerPanel({ summary, onDispute = purchase => window.dispatchEvent(new CustomEvent<BuyerPurchase>('sharecard:open-dispute', { detail: purchase })) }: { summary: BuyerSummary | null; onDispute?: (purchase: BuyerPurchase) => void }) {

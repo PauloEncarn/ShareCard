@@ -1,5 +1,5 @@
 import { accountFromAccessToken, IdentityError } from '@/lib/supabase/identity';
-import { buyerSummary, cards, createCard, createPurchaseDispute, deleteCard, deleteDocument, documentUrl, documents, invite, invitationStatuses, members, people, resetCards, revokeMember, savePerson, saveWorkspace, updateCard, uploadAvatar, uploadDocument, workspace } from '@/lib/supabase/workspace';
+import { buyerSummary, cards, createCard, createPurchaseDispute, deleteCard, deleteDocument, documentUrl, documents, disputes, invite, invitationStatuses, members, people, resetCards, revokeMember, savePerson, saveWorkspace, updateCard, uploadAvatar, uploadDocument, workspace } from '@/lib/supabase/workspace';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,6 +22,7 @@ async function handle(request: Request, context: Context) {
     if (request.method === 'GET' && path === 'documents') return Response.json(await documents(account), { headers });
     if (request.method === 'GET' && path === 'workspace') return Response.json(await workspace(account), { headers });
     if (request.method === 'GET' && path === 'buyer-summary') return Response.json(await buyerSummary(account), { headers });
+    if (request.method === 'GET' && path === 'disputes') return Response.json(await disputes(account), { headers });
     if (request.method === 'GET' && path.startsWith('documents/')) return Response.redirect(await documentUrl(account, path.slice('documents/'.length)), 302);
     if (request.method === 'DELETE' && path.startsWith('cards/')) return Response.json(await deleteCard(account, path.slice('cards/'.length)), { headers });
     if (request.method === 'DELETE' && path.startsWith('documents/')) return Response.json(await deleteDocument(account, path.slice('documents/'.length)), { headers });

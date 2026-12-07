@@ -9,6 +9,7 @@ type ProfileRow = { id: string; master_id: string; role: 'master' | 'buyer'; nam
 type StatementRow = { id: string; master_id: string; card_id: string; due_date: string; filename: string; storage_path: string; sha256: string; size_bytes: number; created_at: string };
 type InvitationRow = { person_id: string | null; expires_at: string; used_at: string | null; created_at: string };
 type DisputeRow = { transaction_source_id: string; status: 'open' | 'resolved' | 'dismissed'; reason: string | null };
+type MasterDisputeRow = DisputeRow & { person_id: string; merchant: string; cents: number; created_at: string };
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const code = () => randomBytes(32).toString('hex');
 const text = (value: unknown, label: string, max: number) => {
@@ -55,6 +56,20 @@ export async function cards(account: SupabaseAccount) {
     dueDatesByCard.set(statement.card_id, [...(dueDatesByCard.get(statement.card_id) || []), statement.due_date]);
   }
   return (result.data || []).map(row => ({ ...publicCard(row), statementIds: documentIdsByCard.get(row.id) || [], statementDueDates: dueDatesByCard.get(row.id) || [] }));
+}
+
+export async function disputes(account: SupabaseAccount) {
+  masterOnly(account);
+  const result = await createSupabaseAdminClient().from('purchase_disputes')
+    .select('transaction_source_id, status, reason, person_id, merchant, cents, created_at')
+    .eq('master_id', account.masterId)
+    .order('created_at', { ascending: false })
+    .returns<MasterDisputeRow[]>();
+  // A instalação continua utilizável antes da migration 0006. Assim que ela
+  // for aplicada, as contestações passam a aparecer automaticamente.
+  if (result.error && /purchase_disputes/i.test(result.error.message || '')) return [];
+  if (result.error) throw new IdentityError(503, 'Não foi possível consultar as compras contestadas.');
+  return result.data || [];
 }
 
 export async function createCard(account: SupabaseAccount, input: Record<string, unknown>) {
