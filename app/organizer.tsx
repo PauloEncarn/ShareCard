@@ -399,10 +399,14 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
     const card = active.card ? `${active.card.issuer}${active.card.last4 ? ` •••• ${active.card.last4}` : ''}` : 'Cartão compartilhado';
     return `💳 *${card}*\n📅 Vencimento: ${dateLabel(active.dueDate)}`;
   }
+  function allocationBreakdown(transaction: Transaction) {
+    if (!transaction.allocations.length) return 'Sem valor definido';
+    return transaction.allocations.map(allocation => `${state.people.find(person => person.id === allocation.personId)?.name ?? 'Pessoa'}: ${money(allocation.cents)}`).join(' · ');
+  }
   function copyGeneralWhatsapp() {
     if (!active || !visible.length) { setMessage('Não há lançamentos no filtro atual para copiar.'); return; }
     const filterName = filter === 'all' ? 'Todos os lançamentos' : filter === 'pending' ? 'Compras pendentes de divisão' : state.people.find(person => person.id === filter)?.name || 'Lançamentos filtrados';
-    const lines = visible.map(transaction => `• ${transaction.date} — ${transaction.merchant}: *${money(transaction.cents)}*${transaction.installment ? ` (${transaction.installment.current}/${transaction.installment.total})` : ''}`);
+    const lines = visible.map(transaction => `• ${transaction.date} — ${transaction.merchant}: *${money(transaction.cents)}*${transaction.installment ? ` (${transaction.installment.current}/${transaction.installment.total})` : ''}\n  ↳ ${transaction.allocations.length > 1 ? `Divisão: ${allocationBreakdown(transaction)}` : transaction.allocations.length === 1 ? `Responsável: ${allocationBreakdown(transaction)}` : 'Sem responsável definido'}`);
     void copyToClipboard(`📌 *Resumo da fatura — ShareCard*\n${statementContext()}\n🔎 ${filterName}\n\n💰 *${filteredTotalLabel}: ${money(filteredTotal)}*\n🧾 ${visible.length} ${visible.length === 1 ? 'lançamento' : 'lançamentos'}\n\n*Compras*\n${lines.join('\n')}\n\n_Resumo gerado pelo ShareCard_`);
   }
   function copyPersonWhatsapp() {
@@ -411,7 +415,7 @@ export default function Organizer({ initialTab = 'overview', personId }: { initi
     if (!person) return;
     const lines = visible.map(transaction => {
       const share = transaction.allocations.find(allocation => allocation.personId === person.id)?.cents ?? 0;
-      return `• ${transaction.date} — ${transaction.merchant}: *${money(share)}*${transaction.installment ? ` (${transaction.installment.current}/${transaction.installment.total})` : ''}`;
+      return `• ${transaction.date} — ${transaction.merchant}: *${money(share)}* da compra de ${money(transaction.cents)}${transaction.installment ? ` (${transaction.installment.current}/${transaction.installment.total})` : ''}${transaction.allocations.length > 1 ? `\n  ↳ Divisão: ${allocationBreakdown(transaction)}` : ''}`;
     });
     const total = visible.reduce((amount, transaction) => amount + (transaction.allocations.find(allocation => allocation.personId === person.id)?.cents ?? 0), 0);
     void copyToClipboard(`Olá, *${person.name}*! 👋\n\n📌 *Seu resumo de compras — ShareCard*\n${statementContext()}\n\n💰 *Sua parte: ${money(total)}*\n🧾 ${visible.length} ${visible.length === 1 ? 'compra vinculada' : 'compras vinculadas'}\n\n*Detalhamento*\n${lines.join('\n')}\n\nSe tiver alguma dúvida sobre uma compra, avise o dono do cartão. 🙂`);
